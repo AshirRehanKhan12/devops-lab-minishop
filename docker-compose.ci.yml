@@ -1,0 +1,130 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: minishop
+      POSTGRES_USER: minishop
+      POSTGRES_PASSWORD: ${MINISHOP_DB_PASSWORD:?Set MINISHOP_DB_PASSWORD before running Docker Compose}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U minishop -d minishop"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  catalog:
+    image: ${DOCKERHUB_USER:-local}/devops-lab-catalog:${IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: services/catalog/Dockerfile
+    environment: &db-env
+      DB_HOST: db
+      DB_NAME: minishop
+      DB_USER: minishop
+      DB_PASSWORD: ${MINISHOP_DB_PASSWORD:?Set MINISHOP_DB_PASSWORD before running Docker Compose}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/readyz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  inventory:
+    image: ${DOCKERHUB_USER:-local}/devops-lab-inventory:${IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: services/inventory/Dockerfile
+    environment: *db-env
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/readyz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  orders:
+    image: ${DOCKERHUB_USER:-local}/devops-lab-orders:${IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: services/orders/Dockerfile
+    environment:
+      <<: *db-env
+      CATALOG_URL: http://catalog:8001
+      INVENTORY_URL: http://inventory:8002
+    depends_on:
+      db:
+        condition: service_healthy
+      catalog:
+        condition: service_healthy
+      inventory:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/readyz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  gateway:
+    image: ${DOCKERHUB_USER:-local}/devops-lab-gateway:${IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: services/gateway/Dockerfile
+    environment:
+      CATALOG_URL: http://catalog:8001
+      ORDERS_URL: http://orders:8003
+    depends_on:
+      catalog:
+        condition: service_healthy
+      orders:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  selenium:
+    image: selenium/standalone-chrome:4.27.0
+    shm_size: 2gb
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+  unit-tests:
+    image: local/devops-lab-tests:${IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: tests/Dockerfile
+    command: ["pytest", "-q", "tests/unit", "--junitxml=/reports/unit.xml"]
+    volumes:
+      - ./reports:/reports
+    profiles: ["tests"]
+
+  functional-tests:
+    image: local/devops-lab-tests:${IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: tests/Dockerfile
+    command: ["pytest", "-q", "tests/functional", "--junitxml=/reports/functional.xml"]
+    environment:
+      APP_URL: http://gateway:8000
+      SELENIUM_REMOTE_URL: http://selenium:4444/wd/hub
+    volumes:
+      - ./reports:/reports
+    depends_on:
+      gateway:
+        condition: service_healthy
+      selenium:
+        condition: service_started
+    profiles: ["tests"]
+
+volumes:
+  db-data:

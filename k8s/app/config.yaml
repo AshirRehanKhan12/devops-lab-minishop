@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: devops-lab
+data:
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: minishop
+  DB_USER: minishop
+  CATALOG_URL: http://catalog:8001
+  INVENTORY_URL: http://inventory:8002
+  ORDERS_URL: http://orders:8003

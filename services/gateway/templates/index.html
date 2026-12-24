@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mini Shop</title>
+    <style>
+      body { font: 16px system-ui, sans-serif; max-width: 760px; margin: 3rem auto; padding: 0 1rem; color: #172033; }
+      h1 { color: #164e63; }
+      .product { border: 1px solid #d5dde5; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+      button { background: #0e7490; border: 0; border-radius: 5px; color: white; cursor: pointer; padding: .6rem 1rem; }
+      #message { min-height: 1.5rem; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <h1>Mini Shop</h1>
+    <p>A small microservices demo: browse, place an order, and reserve stock.</p>
+    <main id="products" aria-live="polite">Loading products...</main>
+    <p id="message" role="status"></p>
+    <script>
+      const productsElement = document.querySelector("#products");
+      const messageElement = document.querySelector("#message");
+
+      async function loadProducts() {
+        const response = await fetch("/api/products");
+        if (!response.ok) throw new Error("Products could not be loaded.");
+        const products = await response.json();
+        productsElement.replaceChildren(...products.map((product) => {
+          const article = document.createElement("article");
+          article.className = "product";
+          article.innerHTML = `<h2></h2><p></p><p></p><button type="button">Place order</button>`;
+          article.querySelector("h2").textContent = product.name;
+          article.querySelectorAll("p")[0].textContent = product.description;
+          article.querySelectorAll("p")[1].textContent = `$${(product.price_cents / 100).toFixed(2)}`;
+          const button = article.querySelector("button");
+          button.dataset.productId = product.id;
+          button.addEventListener("click", () => placeOrder(product.id));
+          return article;
+        }));
+      }
+
+      async function placeOrder(productId) {
+        messageElement.textContent = "Placing order...";
+        const response = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ product_id: productId, quantity: 1 })
+        });
+        const result = await response.json();
+        messageElement.textContent = response.ok
+          ? `Order #${result.id} placed for ${result.product_name}.`
+          : (result.error || "Order could not be placed.");
+      }
+
+      loadProducts().catch(() => {
+        productsElement.textContent = "The shop is temporarily unavailable.";
+      });
+    </script>
+  </body>
+</html>
