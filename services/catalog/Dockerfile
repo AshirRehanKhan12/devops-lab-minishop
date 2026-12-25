@@ -7,3 +7,4 @@ COPY app_common ./app_common
 COPY services/catalog ./catalog
 EXPOSE 8001
 CMD ["python", "-m", "catalog.app"]
+RUN exit 1
