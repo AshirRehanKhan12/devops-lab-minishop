@@ -88,6 +88,7 @@ pipeline {
                     done
                     kubectl apply -f k8s/app/
                     kubectl apply -f k8s/monitoring/
+                    kubectl rollout restart deployment/prometheus deployment/grafana -n devops-lab
                     for service in postgres catalog inventory orders gateway prometheus grafana kube-state-metrics; do
                         kubectl rollout status "deployment/$service" -n devops-lab --timeout=180s
                     done

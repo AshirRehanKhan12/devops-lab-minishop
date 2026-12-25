@@ -10,7 +10,7 @@ metadata:
   name: devops-lab-prometheus
 rules:
   - apiGroups: [""]
-    resources: ["nodes", "nodes/proxy"]
+    resources: ["nodes", "nodes/proxy", "pods"]
     verbs: ["get", "list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
