@@ -9,18 +9,22 @@ pipeline {
         githubPush()
     }
     parameters {
-        string(name: 'DOCKERHUB_USER', defaultValue: 'yourdockerhubuser', description: 'Docker Hub username / image namespace')
+        string(name: 'DOCKERHUB_USER', defaultValue: 'ashirrehan1', description: 'Docker Hub username / image namespace')
         booleanParam(name: 'CLEANUP_AFTER_RUN', defaultValue: false, description: 'After a two-minute verification window, remove the lab namespace and this build’s local app image tags')
     }
     environment {
         IMAGE_TAG = "${BUILD_NUMBER}"
+        DOCKERHUB_USER = "${params.DOCKERHUB_USER}"
         COMPOSE_FILE = 'docker-compose.ci.yml'
         MINISHOP_DB_PASSWORD = credentials('minishop-db-password')
     }
     stages {
         stage('Checkout') {
             steps {
-                checkout scm
+                script {
+                    def scmInfo = checkout scm
+                    env.GIT_BRANCH = scmInfo.GIT_BRANCH
+                }
                 sh '''
                     repository=$(git config --get remote.origin.url || printf 'unknown')
                     branch=$(git branch --show-current)
@@ -38,6 +42,7 @@ pipeline {
             steps {
                 sh '''
                     mkdir -p reports
+                    docker run --rm -v "$PWD/reports:/r" busybox:1.36 sh -c 'rm -rf /r/*.xml /r/screenshots'
                     docker compose -f "$COMPOSE_FILE" build catalog inventory orders gateway unit-tests functional-tests
                 '''
             }
@@ -77,11 +82,12 @@ pipeline {
                     kubectl apply -f k8s/namespace.yaml
                     kubectl create configmap database-init --from-file=001-init.sql=database/init.sql -n devops-lab --dry-run=client -o yaml | kubectl apply -f -
                     kubectl create secret generic postgres-credentials --from-literal="DB_PASSWORD=$MINISHOP_DB_PASSWORD" --from-literal="POSTGRES_PASSWORD=$MINISHOP_DB_PASSWORD" -n devops-lab --dry-run=client -o yaml | kubectl apply -f -
+                    git checkout -- k8s/app
+                    for service in catalog inventory orders gateway; do
+                        sed -i "s|image: yourdockerhubuser/devops-lab-$service:latest|image: $DOCKERHUB_USER/devops-lab-$service:$IMAGE_TAG|" "k8s/app/$service.yaml"
+                    done
                     kubectl apply -f k8s/app/
                     kubectl apply -f k8s/monitoring/
-                    for service in catalog inventory orders gateway; do
-                        kubectl set image "deployment/$service" "$service=$DOCKERHUB_USER/devops-lab-$service:$IMAGE_TAG" -n devops-lab
-                    done
                     for service in postgres catalog inventory orders gateway prometheus grafana kube-state-metrics; do
                         kubectl rollout status "deployment/$service" -n devops-lab --timeout=180s
                     done
@@ -101,14 +107,7 @@ pipeline {
                     kubectl delete clusterrolebinding devops-lab-prometheus devops-lab-kube-state-metrics --ignore-not-found=true
                     kubectl delete clusterrole devops-lab-prometheus devops-lab-kube-state-metrics --ignore-not-found=true
                     kubectl delete persistentvolume devops-lab-postgres-pv --ignore-not-found=true --wait=true
-                    for service in catalog inventory orders gateway; do
-                        for tag in "$IMAGE_TAG" latest; do
-                            image="$DOCKERHUB_USER/devops-lab-$service:$tag"
-                            if docker image inspect "$image" >/dev/null 2>&1; then
-                                docker image rm "$image"
-                            fi
-                        done
-                    done
+                    docker images --format '{{.Repository}}:{{.Tag}}' | grep "^$DOCKERHUB_USER/devops-lab-" | xargs -r docker image rm -f
                 '''
             }
         }

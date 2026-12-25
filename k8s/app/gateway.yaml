@@ -5,6 +5,11 @@ metadata:
   namespace: devops-lab
 spec:
   replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app: gateway
@@ -21,6 +26,10 @@ spec:
         - name: gateway
           image: yourdockerhubuser/devops-lab-gateway:latest
           imagePullPolicy: Always
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           ports:
             - name: http
               containerPort: 8000
@@ -71,4 +80,5 @@ spec:
     - name: http
       port: 8000
       targetPort: http
-  type: ClusterIP
+      nodePort: 30080
+  type: NodePort

@@ -1,8 +1,10 @@
 from unittest.mock import Mock, patch
 
 import pytest
+import requests
 
 from app_common.db import get_connection
+from services.gateway.app import create_app as create_gateway_app
 from services.catalog.app import create_app as create_catalog_app
 from services.inventory.app import create_app as create_inventory_app
 from services.orders.app import create_app as create_orders_app
@@ -88,3 +90,14 @@ def test_order_reports_insufficient_stock():
         response = client.post("/orders", json={"product_id": 1, "quantity": 1})
     assert response.status_code == 409
     save_order.assert_not_called()
+
+
+def test_gateway_is_healthy():
+    client = create_gateway_app().test_client()
+    assert client.get("/healthz").status_code == 200
+
+
+def test_gateway_reports_catalog_outage():
+    client = create_gateway_app().test_client()
+    with patch("services.gateway.app.requests.get", side_effect=requests.ConnectionError):
+        assert client.get("/api/products").status_code == 503
