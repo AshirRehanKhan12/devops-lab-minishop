@@ -26,7 +26,7 @@ def browser():
                 options=options,
             )
             break
-        except WebDriverException:
+        except Exception:
             if time.monotonic() >= deadline:
                 raise
             time.sleep(2)
